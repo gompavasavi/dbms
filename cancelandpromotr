@@ -1,0 +1,238 @@
+DELIMITER $$
+
+CREATE PROCEDURE CancelAndPromote(IN input_pnr VARCHAR(20))
+BEGIN
+
+    -- Declare variables
+    DECLARE done INT DEFAULT FALSE;
+    DECLARE v_train VARCHAR(10);
+    DECLARE v_class VARCHAR(10);
+    DECLARE v_seat_status ENUM('Booked', 'RAC');
+    DECLARE v_seat_number VARCHAR(10);
+    DECLARE v_seat_type VARCHAR(20);
+    DECLARE v_coach_number VARCHAR(10);
+    DECLARE v_rac_share INT;
+
+    DECLARE rac_no VARCHAR(10);
+    DECLARE rac_coach VARCHAR(10);
+    DECLARE rac_exists INT DEFAULT 0;
+    DECLARE wl_exists INT DEFAULT 0;
+
+    DECLARE rac_pnr VARCHAR(20);
+    DECLARE rac_booking_time TIMESTAMP;
+    DECLARE rac_share_1 INT;
+
+    DECLARE wl_pnr VARCHAR(20);
+    DECLARE wl_booking_time TIMESTAMP;
+
+    DECLARE v_userid VARCHAR(50);
+    DECLARE v_refund_amount DECIMAL(10,2);
+    DECLARE v_payment_amount DECIMAL(10,2);
+
+    DECLARE base_seat VARCHAR(10);
+    DECLARE share_num TINYINT;
+    
+    DECLARE wl_pos INT;
+    DECLARE pas_no INT;
+    DECLARE pas_no1 INT;
+
+    DECLARE rac_promoted INT DEFAULT 0;
+    DECLARE wl_promoted INT DEFAULT 0;
+
+    -- Cursor to read all seats of the input PNR
+    DECLARE cur CURSOR FOR 
+        SELECT Train_Number, Class, SeatStatus, Seat_Number, SeatType, Coach_Number, IFNULL(RAC_share, 0), Passenger_No
+        FROM seats_booked
+        WHERE PNR = input_pnr;
+
+    DECLARE CONTINUE HANDLER FOR NOT FOUND SET done = TRUE;
+
+    -- Start transaction
+    START TRANSACTION;
+
+    -- Open cursor
+    OPEN cur;
+
+    -- Read each passenger in the PNR
+    read_loop: LOOP
+        FETCH cur INTO v_train, v_class, v_seat_status, v_seat_number, v_seat_type, v_coach_number, v_rac_share, pas_no;
+        IF done THEN
+            LEAVE read_loop;
+        END IF;
+
+        -- Check if RAC and WL passengers exist
+        SELECT COUNT(*) INTO rac_exists
+        FROM seats_booked
+        WHERE Train_Number = v_train AND Class = v_class AND SeatStatus = 'RAC';
+
+        SELECT COUNT(*) INTO wl_exists
+        FROM waiting_list
+        WHERE Train_Number = v_train AND Class = v_class;
+
+        -- CASE 1: Cancel Booked Seat
+        IF v_seat_status = 'Booked' THEN
+            DELETE FROM seats_booked
+            WHERE Train_Number = v_train AND Coach_Number = v_coach_number AND Seat_Number = v_seat_number AND (RAC_share IS NULL OR RAC_share = 0);
+
+            SET rac_promoted = 0;
+
+            IF rac_exists > 0 THEN
+                -- Promote RAC to Booked
+                SELECT PNR, Booking_Time, RAC_share, Seat_Number, Coach_Number, Passenger_No
+                INTO rac_pnr, rac_booking_time, rac_share_1, rac_no, rac_coach, pas_no1
+                FROM seats_booked
+                WHERE Train_Number = v_train AND Class = v_class AND SeatStatus = 'RAC'
+                ORDER BY Booking_Time
+                LIMIT 1;
+
+                DELETE FROM seats_booked
+                WHERE PNR = rac_pnr AND Seat_Number = rac_no AND Coach_Number = rac_coach AND RAC_share = rac_share_1;
+
+                INSERT INTO seats_booked (
+                    Train_Number, Class, Coach_Number, Seat_Number,
+                    SeatType, SeatStatus, PNR, Booking_Time, Passenger_No
+                )
+                VALUES (
+                    v_train, v_class, v_coach_number, v_seat_number,
+                    v_seat_type, 'Booked', rac_pnr, rac_booking_time, pas_no1
+                );
+
+                UPDATE Passengers
+                SET Seat_Number = v_seat_number, Seat_Status = 'Confirmed', Coach_Number = v_coach_number , WL_Number=NULL
+                WHERE PNR_Number = rac_pnr AND Passenger_No = pas_no1;
+
+                SET rac_promoted = 1;
+
+                IF wl_exists > 0 THEN
+                    SELECT PNR, Booking_Time, wl_position, Passenger_No
+                    INTO wl_pnr, wl_booking_time, wl_pos, pas_no
+                    FROM waiting_list
+                    WHERE Train_Number = v_train AND Class = v_class
+                    ORDER BY WL_Position
+                    LIMIT 1;
+
+                    INSERT INTO seats_booked (
+                        Train_Number, Class, Coach_Number, Seat_Number,
+                        SeatType, SeatStatus, PNR, Booking_Time, RAC_share, Passenger_No
+                    )
+                    VALUES (
+                        v_train, v_class, rac_coach, rac_no,
+                        'Side Upper', 'RAC', wl_pnr, wl_booking_time, rac_share_1, pas_no
+                    );
+
+                    UPDATE Passengers
+                    SET Seat_Number = rac_no, Seat_Status = 'RAC', Coach_Number = rac_coach , WL_Number=NULL
+                    WHERE PNR_Number = wl_pnr AND Passenger_No = pas_no;
+
+                    DELETE FROM waiting_list WHERE PNR = wl_pnr AND wl_position = wl_pos;
+                ELSE
+                    INSERT INTO RAC_Seats (
+                        Train_Number, Coach_Number, Seat_Number, ClassType, SeatType, share
+                    )
+                    VALUES (
+                        v_train, rac_coach, rac_no, v_class, 'Side Upper', rac_share_1
+                    );
+                END IF;
+            ELSE
+                -- No RAC to promote → restore to availability
+                INSERT INTO Seats_Availabale (
+                    Train_Number, Coach_Number, Seat_Number, ClassType, SeatType
+                )
+                VALUES (
+                    v_train, v_coach_number, v_seat_number, v_class, v_seat_type
+                );
+            END IF;
+
+        -- CASE 2: Cancel RAC seat
+        ELSEIF v_seat_status = 'RAC' THEN
+            DELETE FROM seats_booked
+            WHERE Train_Number = v_train AND Coach_Number = v_coach_number AND Seat_Number = v_seat_number AND IFNULL(RAC_share, 0) = v_rac_share;
+
+            SET wl_promoted = 0;
+
+            IF wl_exists > 0 THEN 
+                SELECT PNR, Booking_Time, wl_position, Passenger_No
+                INTO wl_pnr, wl_booking_time, wl_pos, pas_no
+                FROM waiting_list
+                WHERE Train_Number = v_train AND Class = v_class
+                ORDER BY wl_position
+                LIMIT 1;
+
+                INSERT INTO seats_booked (
+                    Train_Number, Class, Coach_Number, Seat_Number,
+                    SeatType, SeatStatus, PNR, Booking_Time, RAC_share, Passenger_No
+                )
+                VALUES (
+                    v_train, v_class, v_coach_number, v_seat_number,
+                    'Side Lower', 'RAC', wl_pnr, wl_booking_time, v_rac_share, pas_no
+                );
+
+                UPDATE Passengers
+                SET Seat_Number = v_seat_number, Seat_Status = 'RAC', Coach_Number = v_coach_number , WL_Number = NULL
+                WHERE PNR_Number = wl_pnr AND Passenger_No = pas_no;
+
+                DELETE FROM waiting_list WHERE PNR = wl_pnr AND wl_position = wl_pos;
+
+                SET wl_promoted = 1;
+            ELSE
+                -- No WL to promote → restore RAC share
+                SET base_seat = SUBSTRING_INDEX(v_seat_number, '-', 1);
+                SET share_num = v_rac_share;
+
+                INSERT INTO RAC_Seats (
+                    Train_Number, Coach_Number, Seat_Number, ClassType, SeatType, share
+                )
+                VALUES (
+                    v_train, v_coach_number, base_seat, v_class, v_seat_type, share_num
+                );
+            END IF;
+        ELSE
+            DELETE FROM waiting_list WHERE PNR = 'input_pnr' AND Passenger_No =  pas_no;
+        END IF;
+    END LOOP;
+
+    CLOSE cur;
+
+    -- Refund logic
+    SELECT UserID INTO v_userid FROM Tickets WHERE PNR = input_pnr;
+    SELECT Amount INTO v_payment_amount FROM Payments WHERE PNR_Number = input_pnr;
+    SET v_refund_amount = v_payment_amount * 0.85;
+
+    INSERT INTO refunds (PNR, UserID, RefundAmount)
+    VALUES (input_pnr, v_userid, v_refund_amount);
+
+    DELETE FROM Passengers WHERE PNR_Number = input_pnr;
+    DELETE FROM waiting_list WHERE PNR = input_pnr;
+    DELETE FROM Tickets WHERE PNR = input_pnr;
+
+    -- Re-adjust waiting list positions
+    DECLARE adjust_wl CURSOR FOR 
+        SELECT wl_position, PNR
+        FROM waiting_list
+        WHERE Train_Number = v_train AND Class = v_class
+        ORDER BY WL_Position;
+
+    OPEN adjust_wl;
+    read_wl_loop: LOOP
+        FETCH adjust_wl INTO wl_pos, wl_pnr;
+        IF done THEN
+            LEAVE read_wl_loop;
+        END IF;
+
+        -- Update waiting list positions
+        UPDATE waiting_list
+        SET WL_Position = wl_pos
+        WHERE PNR = wl_pnr;
+
+        -- Update passengers with new waiting list position
+        UPDATE Passengers
+        SET WL_Number = wl_pos
+        WHERE PNR_Number = wl_pnr;
+    END LOOP;
+
+    CLOSE adjust_wl;
+
+    COMMIT;
+END$$
+
+DELIMITER ;

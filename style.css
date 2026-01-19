@@ -1,0 +1,126 @@
+@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;700&display=swap');
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    font-family: "Poppins", sans-serif;
+}
+
+/* Base Layout */
+body {
+    margin: 0;
+    padding: 0;
+    background-color: #0A1828;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100vh;
+    background-image: radial-gradient(circle at top right, rgba(255,255,255,0.05), transparent 60%), radial-gradient(circle at bottom left, rgba(255,255,255,0.05), transparent 60%);
+    color: #fff;
+}
+
+/* Container Card */
+.form-box {
+    background-color: #112233;
+    width: 100%;
+    max-width: 400px;
+    padding: 30px;
+    border-radius: 16px;
+    box-shadow: 0 4px 20px rgba(0,0,0,0.4);
+    display: none;
+}
+.form-box.active {
+    display: block;
+}
+
+/* Headings */
+h2 {
+    font-size: 28px;
+    color: #BFA181;
+    text-align: center;
+    margin-bottom: 20px;
+    font-weight: 600;
+    letter-spacing: 1px;
+    position: relative;
+}
+
+h2::after {
+    content: '';
+    display: block;
+    width: 60px;
+    height: 3px;
+    background-color: #178582;
+    margin: 8px auto 0;
+    border-radius: 2px;
+}
+
+/* Inputs and Selects */
+input,
+select {
+    width: 100%;
+    padding: 12px 15px;
+    margin: 10px 0;
+    border: 1px solid #178582;
+    border-radius: 8px;
+    font-size: 16px;
+    background-color: #0A1828;
+    color: #fff;
+    transition: 0.3s ease;
+}
+
+input:focus {
+    border-color: #BFA181;
+    background-color: #112233;
+    outline: none;
+    box-shadow: 0 0 5px rgba(191, 161, 129, 0.4);
+}
+
+/* Button */
+button {
+    background-color: #178582;
+    color: #fff;
+    padding: 12px 20px;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 16px;
+    font-weight: bold;
+    transition: background-color 0.3s ease;
+}
+
+button:hover {
+    background-color: #126f6a;
+}
+
+/* Link and Text Styles */
+p {
+    font-size: 14.5px;
+    text-align: center;
+    margin-bottom: 10px;
+    color: #ccc;
+}
+
+p a {
+    color: #BFA181;
+    text-decoration: none;
+    font-weight: bold;
+    transition: color 0.3s ease;
+}
+
+p a:hover {
+    color: #FFD9A0;
+    text-decoration: underline;
+}
+
+/* Error Message */
+.error-message {
+    color: #ff4d4f;
+    background-color: #3d1e1e;
+    padding: 10px 15px;
+    margin-top: 10px;
+    border: 1px solid #ffcccc;
+    border-radius: 4px;
+    font-size: 14px;
+    font-weight: 500;
+}

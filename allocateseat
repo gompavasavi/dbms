@@ -1,0 +1,113 @@
+DELIMITER //
+
+CREATE PROCEDURE Allocate_Seat(
+    IN train_no VARCHAR(10),
+    IN class_type VARCHAR(20),
+    IN pnr_no VARCHAR(20),
+    IN Passenger_no INT,
+    OUT status_msg VARCHAR(50),
+    OUT out_coach VARCHAR(10),
+    OUT out_seat VARCHAR(10),
+    OUT wl_position INT
+)
+BEGIN
+    DECLARE seat_count INT;
+    DECLARE rac_count INT;
+
+    DECLARE coach_no VARCHAR(10) DEFAULT NULL;
+    DECLARE seat_no VARCHAR(10) DEFAULT NULL;
+    DECLARE seat_type ENUM('Lower', 'Middle', 'Upper', 'Side Upper', 'Side Lower');
+    DECLARE rac_share TINYINT;
+    DECLARE next_wl INT;
+    DECLARE total_wl INT;
+
+    -- 1. Check available confirmed seats
+    SELECT COUNT(*) INTO seat_count
+    FROM Seats_Availabale
+    WHERE Train_Number = train_no AND ClassType = class_type;
+
+    IF seat_count > 0 THEN
+        -- Fetch seat details
+        SELECT Coach_Number, Seat_Number, SeatType
+        INTO coach_no, seat_no, seat_type
+        FROM Seats_Availabale
+        WHERE Train_Number = train_no AND ClassType = class_type
+        LIMIT 1;
+
+        -- Insert into seats_booked
+        INSERT INTO seats_booked (
+            Train_Number, Class, Coach_Number, Seat_Number, SeatType, SeatStatus, PNR , Passenger_No
+        ) VALUES (
+            train_no, class_type, coach_no, seat_no, seat_type, 'Booked', pnr_no , Passenger_no
+        );
+
+        -- Remove from Seats_Availabale
+        DELETE FROM Seats_Availabale
+        WHERE Train_Number = train_no AND Coach_Number = coach_no AND Seat_Number = seat_no;
+
+        SET status_msg = 'Confirmed';
+        SET out_coach = coach_no;
+        SET out_seat = seat_no;
+        SET wl_position = NULL;
+
+    ELSE
+        -- 2. Check RAC seats
+        SELECT COUNT(*) INTO rac_count
+        FROM RAC_Seats
+        WHERE Train_Number = train_no AND ClassType = class_type AND share > 0;
+
+        IF rac_count > 0 THEN
+            -- Fetch RAC seat with available share
+            SELECT Coach_Number, Seat_Number, SeatType, share
+            INTO coach_no, seat_no, seat_type, rac_share
+            FROM RAC_Seats
+            WHERE Train_Number = train_no AND ClassType = class_type AND share > 0
+            LIMIT 1;
+
+            -- Insert into seats_booked with RAC status
+            INSERT INTO seats_booked (
+                Train_Number, Class, Coach_Number, Seat_Number, SeatType, SeatStatus, PNR, RAC_share , Passenger_No
+            ) VALUES (
+                train_no, class_type, coach_no, seat_no, seat_type, 'RAC', pnr_no, rac_share , Passenger_no
+            );
+
+            -- Update RAC_Seats with share reduction
+            -- Delete RAC row if share = 0
+            DELETE FROM RAC_Seats
+            WHERE Train_Number = train_no AND Coach_Number = coach_no AND Seat_Number = seat_no AND share = rac_share;
+
+            SET status_msg = 'RAC';
+            SET out_coach = coach_no;
+            SET out_seat = seat_no;
+            SET wl_position = NULL;
+
+        ELSE
+        -- 3. Add to Waiting List
+            -- Fetch next waiting list position safely
+            SELECT COUNT(*) INTO total_wl
+            FROM waiting_list
+            WHERE Train_Number = train_no AND Class = class_type;
+
+            -- Step 2: Use IF...ELSE to determine next WL position
+            IF total_wl = 0 THEN
+                SET next_wl = 1;
+            ELSE
+                SET next_wl = total_wl + 1;
+            END IF; 
+
+
+            -- Insert into the waiting list with next_wl
+            INSERT INTO waiting_list (Train_Number, Class, WL_Position, PNR , Passenger_No)
+            VALUES (train_no, class_type, next_wl, pnr_no , Passenger_no);
+
+            -- Update output values
+            SET status_msg = 'Waiting List';
+            SET out_coach = NULL;
+            SET out_seat = NULL;
+            SET wl_position = next_wl;
+
+        END IF;
+    END IF;
+END //
+
+DELIMITER ;

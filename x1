@@ -1,0 +1,126 @@
+CREATE TABLE Users (
+    UserID VARCHAR(50) PRIMARY KEY,  
+    Name VARCHAR(100) NOT NULL,
+    Email VARCHAR(100) UNIQUE NOT NULL,
+    Phone CHAR(10) UNIQUE NOT NULL CHECK (Phone REGEXP '^[0-9]{10}$'), 
+    PasswordHash VARCHAR(255) NOT NULL);
+
+
+CREATE TABLE Trains (
+    Train_Number VARCHAR(10) PRIMARY KEY,
+    Train_Name VARCHAR(100) NOT NULL,
+    Source VARCHAR(50) NOT NULL,
+    Destination VARCHAR(50) NOT NULL,
+    Departure_Time TIME NOT NULL,
+    Arrival_Time TIME NOT NULL,
+    Sleeper_Coaches INT DEFAULT 0,
+    Second_AC_Coaches INT DEFAULT 0,
+    Third_AC_Coaches INT DEFAULT 0,
+    First_AC_Coaches INT DEFAULT 0,
+    Running_Days SET('Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday') NOT NULL
+);
+
+
+CREATE TABLE Seats_Availabale (
+    Train_Number VARCHAR(10) NOT NULL,  
+    Coach_Number VARCHAR(10) NOT NULL,  
+    Seat_Number VARCHAR(10) NOT NULL,
+    ClassType ENUM('Sleeper', 'AC 3-Tier', 'AC 2-Tier', 'AC 1-Tier') NOT NULL,  
+    SeatType ENUM('Lower', 'Middle', 'Upper', 'Side Upper', 'Side Lower') NOT NULL,
+    PRIMARY KEY (Train_Number, Coach_Number, Seat_Number) 
+    FOREIGN KEY (Train_Number) REFERENCES Trains(Train_Number)
+);
+
+
+
+CREATE TABLE seats_booked (
+    Train_Number VARCHAR(10) NOT NULL,
+    Class VARCHAR(10) NOT NULL,
+    Coach_Number VARCHAR(10),
+    Seat_Number VARCHAR(10) NOT NULL,
+    SeatType ENUM('Lower', 'Middle', 'Upper', 'Side Upper', 'Side Lower') NOT NULL,
+    SeatStatus ENUM('Booked','RAC') NOT NULL DEFAULT 'Booked',
+    PNR VARCHAR(20) NOT NULL,
+    Booking_Time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    RAC_share INT DEFAULT NULL,
+    Passenger_No INT,
+    PRIMARY KEY (Train_Number, Coach_Number, Seat_Number,RAC_share)
+);
+
+
+
+CREATE TABLE Payments (
+    Payment_ID INT AUTO_INCREMENT PRIMARY KEY,
+    PNR_Number VARCHAR(10) NOT NULL,
+    Amount DECIMAL(10,2) NOT NULL CHECK (Amount > 0),
+    Payment_Mode ENUM('Credit Card', 'Debit Card', 'UPI', 'Net Banking') NOT NULL,
+    Payment_Date DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+
+CREATE TABLE TrainRoutes (
+    Train_Number VARCHAR(10) NOT NULL,
+    Station_Name VARCHAR(100) NOT NULL,
+    Arrival_Time TIME NOT NULL,
+    Departure_Time TIME NOT NULL,
+    Stop_Number INT NOT NULL,
+    Distance_From_Source INT NOT NULL,
+    Platform_Number INT DEFAULT NULL,
+    PRIMARY KEY (Train_Number, Stop_Number),
+    FOREIGN KEY (Train_Number) REFERENCES Trains(Train_Number) ON DELETE CASCADE
+);
+
+
+CREATE TABLE Passengers (
+    PNR_Number VARCHAR(10) NOT NULL,
+    Passenger_No TINYINT CHECK (Passenger_No BETWEEN 1 AND 6),
+    Name VARCHAR(100) NOT NULL,
+    Age INT NOT NULL CHECK (Age > 0),
+    Gender ENUM('Male', 'Female', 'Other') NOT NULL,
+    Seat_Status ENUM('Confirmed', 'RAC', 'Waiting List') NOT NULL,
+    Coach_Number VARCHAR(10) DEFAULT NULL,
+    Seat_Number VARCHAR(10) DEFAULT NULL,
+    WL_Number TINYINT DEFAULT NULL,
+    PRIMARY KEY (PNR_Number, Passenger_No)
+);
+
+
+CREATE TABLE Tickets (
+    PNR VARCHAR(20) PRIMARY KEY,
+    UserID VARCHAR(50) NOT NULL,
+    Train_Number VARCHAR(10) NOT NULL,
+    Journey_Date DATE NOT NULL,
+    Booking_Date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (Train_Number) REFERENCES Trains(Train_Number)
+);
+
+
+CREATE TABLE waiting_list (
+    Train_Number VARCHAR(10) NOT NULL,
+    Class VARCHAR(10) NOT NULL,
+    WL_Position INT NOT NULL,
+    PNR VARCHAR(20) NOT NULL,
+    Booking_Time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (Train_Number,Class, WL_Position)
+);
+
+CREATE TABLE RAC_Seats (
+    Train_Number VARCHAR(10) NOT NULL,
+    Coach_Number VARCHAR(10) NOT NULL,
+    Seat_Number VARCHAR(10) NOT NULL,
+    ClassType ENUM('Sleeper', 'AC 3-Tier', 'AC 2-Tier', 'AC 1-Tier') NOT NULL,
+    SeatType ENUM('Lower', 'Middle', 'Upper', 'Side Upper', 'Side Lower') NOT NULL,
+    share TINYINT NOT NULL,
+    PRIMARY KEY (Train_Number, Coach_Number, Seat_Number, share),
+    FOREIGN KEY (Train_Number) REFERENCES Trains(Train_Number)
+);
+
+CREATE TABLE Refunds (
+    RefundID INT AUTO_INCREMENT PRIMARY KEY,
+    PNR VARCHAR(20) NOT NULL,
+    UserID VARCHAR(50) NOT NULL,
+    RefundAmount DECIMAL(10, 2) NOT NULL,
+    RefundDate TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    Reason VARCHAR(255) DEFAULT 'Ticket Cancellation',
+    FOREIGN KEY (UserID) REFERENCES Users(UserID)
+);
